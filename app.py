@@ -136,16 +136,33 @@ def desenhar_planta_svg(cultura):
 
 
 # ==============================================================================
-# 💧 MOTOR DE VISÃO COMPUTACIONAL
+# 💧 MOTOR DE VISÃO COMPUTACIONAL (COM INTERPOLAÇÃO BICÚBICA 16X)
 # ==============================================================================
-def analisar_cartao(uploaded_file, area_fisica_cm2, offset_otsu=0, usar_teto=True, diametro_teto_max=800.0):
+def analisar_cartao(
+    uploaded_file,
+    area_fisica_cm2,
+    offset_otsu=0,
+    usar_teto=True,
+    diametro_teto_max=800.0,
+    fator_eixo=4  # 4 por eixo => 4 * 4 = 16x mais pixels no total
+):
     image_pil = Image.open(uploaded_file).convert('RGB')
     img_bgr = cv2.cvtColor(np.array(image_pil), cv2.COLOR_RGB2BGR)
 
-    altura_px, largura_px, _ = img_bgr.shape
-    total_pixels_img = largura_px * altura_px
-
     img_verde = img_bgr[:, :, 1]
+
+    # Interpolação bicúbica antes do cálculo de Otsu e da detecção de contornos
+    if fator_eixo > 1:
+        img_verde = cv2.resize(
+            img_verde,
+            (0, 0),
+            fx=fator_eixo,
+            fy=fator_eixo,
+            interpolation=cv2.INTER_CUBIC
+        )
+
+    altura_px, largura_px = img_verde.shape[:2]
+    total_pixels_img = largura_px * altura_px
 
     limiar_otsu, _ = cv2.threshold(img_verde, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     limiar_final = int(max(0, min(255, limiar_otsu + offset_otsu)))
@@ -250,6 +267,12 @@ else:
     area_fisica_cm2 = 19.75
 
 with st.sidebar.expander("⚙️ Ajustes Avançados de Imagem"):
+    usar_interp_16x = st.checkbox(
+        "Interpolação Bicúbica 16x (4x por eixo)",
+        value=True,
+        help="Multiplica a grade de pixels por 16 (4x na largura e 4x na altura) antes da binarização."
+    )
+    fator_eixo = 4 if usar_interp_16x else 1
     offset_otsu = st.slider("Ajuste Fino do Limiar Otsu (Offset)", -40, 40, 0, 1)
     usar_teto = st.checkbox("Descartar borrões gigantes (> 800 µm)", value=True)
 
@@ -327,7 +350,8 @@ elif st.session_state.etapa == 2:
 elif st.session_state.etapa == 3:
     col_topo1, col_topo2 = st.columns([4, 1])
     with col_topo1:
-        st.info(f"📋 **Configuração Ativa:** Cultura: **{st.session_state.cultura}** | Aplicação: **{st.session_state.aplicacao}** | Papel: **{area_fisica_cm2} cm²**")
+        interp_label = "Interpolação: 16x (4x/eixo)" if usar_interp_16x else "Interpolação: Desligada (1x)"
+        st.info(f"📋 **Configuração Ativa:** Cultura: **{st.session_state.cultura}** | Aplicação: **{st.session_state.aplicacao}** | Papel: **{area_fisica_cm2} cm²** | {interp_label}")
     with col_topo2:
         if st.button("⬅️ Alterar Aplicação"):
             st.session_state.etapa = 2
@@ -377,7 +401,8 @@ elif st.session_state.etapa == 3:
                         arq,
                         area_fisica_cm2=area_fisica_cm2,
                         offset_otsu=offset_otsu,
-                        usar_teto=usar_teto
+                        usar_teto=usar_teto,
+                        fator_eixo=fator_eixo
                     )
                     resultados_estrato.append(res_foto)
 
@@ -416,6 +441,7 @@ elif st.session_state.etapa == 3:
                         "Diagnóstico Estrato": status_texto,
                         "Arquivo": r["arquivo"],
                         "Área Papel (cm²)": area_fisica_cm2,
+                        "Fator Pixels Total": fator_eixo ** 2,
                         "Limiar Otsu (Verde)": r["otsu"],
                         "Total Gotas": r["total_gotas"],
                         "Densidade (gotas/cm²)": round(r["densidade_cm2"], 1),
