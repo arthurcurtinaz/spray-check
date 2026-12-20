@@ -9,7 +9,7 @@ import base64
 
 # --- CONFIGURAÇÃO DA PÁGINA ---
 st.set_page_config(
-    page_title="Spray Check — Diagnóstico de Pulverização",
+    page_title="Spray Check",
     page_icon="🌱",
     layout="wide"
 )
